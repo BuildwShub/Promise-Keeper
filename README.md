@@ -358,6 +358,12 @@ cd web && npm test             # 72 tests · crypto, JWT, add-on token checks, c
 
 ---
 
+## 📄 License
+
+Copyright © 2026 Shubham Kanauji. **All rights reserved.** You are welcome to view this repository and watch its videos to evaluate the work. Copying, modifying, redistributing or using any part of it for another purpose needs the author's written permission. See [LICENSE](LICENSE).
+
+---
+
 <div align="center">
 
 Built with care to make sure the small promises don't slip. 🤝

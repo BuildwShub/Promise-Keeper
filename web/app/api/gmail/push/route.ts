@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { adminClient } from '@/lib/supabase';
 import { secretMatches } from '@/lib/guard';
 import { handlePush } from '@/lib/intake';
-import { ReauthError } from '@/lib/google';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -12,6 +11,8 @@ export const maxDuration = 30;
  * Subscription endpoint: https://<site>/api/gmail/push?token=<CRON_SECRET>
  * Body: { message: { data: base64('{"emailAddress":"...","historyId":"..."}') } }
  * It only enqueues message ids; the sweep (or the next push) processes them.
+ * Every delivery is acked, even a failed one: Pub/Sub redelivers non-2xx responses, which once used up the hosting CPU
+ * quota. The 5-minute sweep picks up anything a failed push missed.
  */
 export async function POST(req: Request) {
   const token = new URL(req.url).searchParams.get('token');
@@ -25,7 +26,7 @@ export async function POST(req: Request) {
   if (![...candidates].some((c) => secretMatches(c))) {
     // Shape only, never the value: helps diagnose how the subscription encodes the token.
     console.warn('push token rejected', { length: token?.length ?? 0, hasPercent: !!token?.includes('%'), hasSpace: !!token?.includes(' '), hasPlus: !!token?.includes('+') });
-    return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+    return new NextResponse(null, { status: 204 }); // nothing is processed
   }
   try {
     // A message we cannot read is acked (204) so Pub/Sub does not redeliver it forever.
@@ -40,8 +41,7 @@ export async function POST(req: Request) {
     const r = await handlePush(adminClient(), String(data.emailAddress), String(data.historyId));
     return NextResponse.json({ ok: true, ...r });
   } catch (e) {
-    // An expired or revoked Google login cannot succeed on retry, so ack it. handlePush has already recorded the push_error.
-    if (e instanceof ReauthError) return new NextResponse(null, { status: 204 });
-    return NextResponse.json({ error: String((e as Error).message ?? e).slice(0, 200) }, { status: 500 }); // 500 makes Pub/Sub retry
+    console.error('push failed', String((e as Error).message ?? e).slice(0, 200));
+    return new NextResponse(null, { status: 204 });
   }
 }

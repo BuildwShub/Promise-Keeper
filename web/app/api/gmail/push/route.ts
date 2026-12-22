@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { adminClient } from '@/lib/supabase';
 import { secretMatches } from '@/lib/guard';
 import { handlePush } from '@/lib/intake';
+import { ReauthError } from '@/lib/google';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -39,6 +40,8 @@ export async function POST(req: Request) {
     const r = await handlePush(adminClient(), String(data.emailAddress), String(data.historyId));
     return NextResponse.json({ ok: true, ...r });
   } catch (e) {
+    // An expired or revoked Google login cannot succeed on retry, so ack it. handlePush has already recorded the push_error.
+    if (e instanceof ReauthError) return new NextResponse(null, { status: 204 });
     return NextResponse.json({ error: String((e as Error).message ?? e).slice(0, 200) }, { status: 500 }); // 500 makes Pub/Sub retry
   }
 }
